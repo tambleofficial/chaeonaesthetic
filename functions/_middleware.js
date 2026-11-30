@@ -1,6 +1,10 @@
 // 관리자에서 바꾼 내용(content/*.json)을 페이지에 넣어주는 클라우드플레어 미들웨어.
 // window.__CMS = { text, media } 로 넣고, /assets/sj-cms.js 가 화면에 반영합니다.
 // 바꾼 문구는 서버에서도 미리 바꿔서 보내 검색엔진이 새 문구를 읽을 수 있게 합니다(글자 하나로 된 단순 문구만).
+
+// 2026-11-30: 검색봇에는 미리 만들어 둔 글(/seo/*.html)을 보냅니다. 화면은 JS로 그려져 큰제목(H1)이 봇에게 보이지 않기 때문입니다.
+const BOT = /googlebot|yeti|bingbot|daumoa|naverbot|duckduckbot|applebot|slurp|baiduspider|yandex|petalbot|facebookexternalhit|twitterbot|kakaotalk-scrap|google-inspectiontool/i;
+const SEO_PAGE = { '/': 'home', '/index.html': 'home', '/brand': 'brand', '/program': 'program', '/cases': 'cases', '/review': 'review', '/contact': 'contact' };
 const FILES = ['text', 'media'];
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -28,6 +32,20 @@ export function inject(html, data, extraHead = '', serverText = true) {
 export async function onRequest(ctx) {
   const url = new URL(ctx.request.url);
   const p = url.pathname;
+  // 옛 주소(pages.dev)로 들어오면 새 주소로 넘깁니다.
+  if (/(^|\.)chaeonaesthetic\.pages\.dev$/i.test(url.hostname) || /^www\./i.test(url.hostname)) {
+    return Response.redirect('https://chaeonbeauty.co.kr' + p + url.search, 301);
+  }
+  const ua = ctx.request.headers.get('user-agent') || '';
+  const seoName = SEO_PAGE[p.replace(/\/$/, '') || '/'];
+  if (seoName && BOT.test(ua)) {
+    const r = await ctx.env.ASSETS.fetch(new URL('/seo/' + seoName + '.html', url));
+    if (r.ok) {
+      const data = await loadCms(ctx, url);
+      const html = inject(await r.text(), data);
+      return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+    }
+  }
   if (p.startsWith('/edit') || p.startsWith('/api/') || p.startsWith('/assets/') || p.startsWith('/content/')) return ctx.next();
   const res = await ctx.next();
   const type = res.headers.get('content-type') || '';
